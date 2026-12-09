@@ -151,7 +151,6 @@
         const n = Math.floor(sampleRate * durSec);
         const freq = notes[noteName];
         if (freq > 0) {
-          // Biarkan resonansi denting berlanjut sedikit melewati durasi ketukan
           const ringLen = Math.min(totalSamples - cursor, Math.floor(sampleRate * (durSec + 0.35)));
           for (let i = 0; i < ringLen; i++) {
             const t = i / sampleRate;
@@ -167,7 +166,6 @@
         cursor += n;
       }
 
-      // Encode ke 16-bit Mono PCM WAV
       const dataBytes = totalSamples * 2;
       const buffer = new ArrayBuffer(44 + dataBytes);
       const view = new DataView(buffer);
@@ -211,9 +209,11 @@
 
       tryAutoplay() {
         if (this.muted) return;
-        const p = this.audioEl.play();
-        if (p && typeof p.catch === "function") {
-          p.catch(() => {});
+        if (this.audioEl.paused) {
+          const p = this.audioEl.play();
+          if (p && typeof p.catch === "function") {
+            p.catch(() => {});
+          }
         }
         if (!this.ctx) {
           const AudioCtx = window.AudioContext || window.webkitAudioContext;
@@ -552,9 +552,9 @@
     }
 
     const glyphMasks = createGlyphMasks();
-    const sound = new SoundEngine();
+    const sound = new SoundController();
 
-    // Pemicu autoplay agresif saat halaman masuk maupun sentuhan pertama
+    // Pemicu autoplay saat halaman dibuka maupun saat ada interaksi pertama
     window.addEventListener("DOMContentLoaded", () => sound.tryAutoplay());
     window.addEventListener("load", () => sound.tryAutoplay());
     ["touchstart", "pointerdown", "click", "keydown", "scroll"].forEach((evt) => {
