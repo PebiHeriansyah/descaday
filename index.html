@@ -20,36 +20,26 @@
       height: 100vh;
       height: 100dvh;
       background-color: #050812;
-      display: flex;
-      align-items: center;
-      justify-content: center;
       overflow: hidden;
       touch-action: manipulation;
-      padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
     }
     canvas {
       display: block;
-      width: min(100vw, calc(100dvh * (104 / 128)));
-      height: min(100dvh, calc(100vw * (128 / 104)));
-      aspect-ratio: 104 / 128;
+      width: 100vw;
+      height: 100vh;
+      height: 100dvh;
       image-rendering: pixelated;
       image-rendering: crisp-edges;
       cursor: pointer;
-      box-shadow: 0 0 40px rgba(0, 0, 0, 0.85);
     }
   </style>
 </head>
 <body>
+  <audio id="bgm" autoplay loop playsinline preload="auto"></audio>
   <canvas id="screen"></canvas>
 
   <script>
-    const GRID_W = 104;
-    const GRID_H = 128;
     const CELL_SIZE = 6;
-    const SCREEN_W = GRID_W * CELL_SIZE;
-    const SCREEN_H = GRID_H * CELL_SIZE;
-    const WATER_Y = 86;
-
     const ASCII_CHARS = " .'`^\",:;Il!i><~+_-?][}{1)(|\\\\/tfjrxnuvczXYUJCLQ0OZmwqpdbkhao*#MW&8%B@$";
 
     const FONT_3X5 = {
@@ -67,10 +57,6 @@
       E: ["###", "#..", "###", "#..", "###"],
       W: ["#.#", "#.#", "###", "###", "#.#"],
       S: [".##", "#..", ".#.", "..#", "##."],
-      F: ["###", "#..", "##.", "#..", "#.."],
-      O: [".#.", "#.#", "#.#", "#.#", ".#."],
-      U: ["#.#", "#.#", "#.#", "#.#", "###"],
-      C: [".##", "#..", "#..", "#..", ".##"],
       "!": [".#.", ".#.", ".#.", "...", ".#."],
       " ": ["...", "...", "...", "...", "..."]
     };
@@ -138,104 +124,117 @@
       water_shimmer: [28, 54, 70]
     };
 
-    // --- MESIN AUDIO KOTAK MUSIK & SFX (AUTOPLAY + MOBILE SAFE) ---
-    class SoundEngine {
-      constructor() {
-        this.ctx = null;
-        this.muted = false;
-        this.noteIndex = 0;
-        this.nextNoteTime = 0;
-        this.notes = {
-          D4: 293.66, E4: 329.63, Fs4: 369.99, G4: 392.00,
-          A4: 440.00, B4: 493.88, C5: 523.25, D5: 587.33, REST: 0
-        };
-        this.beat = 0.44;
-        this.melody = [
-          ["D4", 0.75], ["D4", 0.25], ["E4", 1.0], ["D4", 1.0], ["G4", 1.0], ["Fs4", 2.0],
-          ["D4", 0.75], ["D4", 0.25], ["E4", 1.0], ["D4", 1.0], ["A4", 1.0], ["G4", 2.0],
-          ["D4", 0.75], ["D4", 0.25], ["D5", 1.0], ["B4", 1.0], ["G4", 1.0], ["Fs4", 1.0], ["E4", 2.0],
-          ["C5", 0.75], ["C5", 0.25], ["B4", 1.0], ["G4", 1.0], ["A4", 1.0], ["G4", 2.4],
-          ["REST", 1.1]
-        ];
-      }
+    // --- GENERATOR MUSIK KOTAK MUSIK WAV OTOMATIS + SFX ---
+    function createBirthdayWavUrl() {
+      const sampleRate = 22050;
+      const notes = {
+        D4: 293.66, E4: 329.63, Fs4: 369.99, G4: 392.00,
+        A4: 440.00, B4: 493.88, C5: 523.25, D5: 587.33, REST: 0
+      };
+      const beat = 0.44;
+      const melody = [
+        ["D4", 0.75], ["D4", 0.25], ["E4", 1.0], ["D4", 1.0], ["G4", 1.0], ["Fs4", 2.0],
+        ["D4", 0.75], ["D4", 0.25], ["E4", 1.0], ["D4", 1.0], ["A4", 1.0], ["G4", 2.0],
+        ["D4", 0.75], ["D4", 0.25], ["D5", 1.0], ["B4", 1.0], ["G4", 1.0], ["Fs4", 1.0], ["E4", 2.0],
+        ["C5", 0.75], ["C5", 0.25], ["B4", 1.0], ["G4", 1.0], ["A4", 1.0], ["G4", 2.4],
+        ["REST", 1.0]
+      ];
 
-      isPlaying() {
-        return !!(this.ctx && this.ctx.state === "running" && !this.muted);
-      }
+      let totalSamples = 0;
+      for (const [, dur] of melody) totalSamples += Math.floor(sampleRate * dur * beat);
 
-      unlock() {
-        if (!this.ctx) {
-          const AudioCtx = window.AudioContext || window.webkitAudioContext;
-          if (AudioCtx) {
-            this.ctx = new AudioCtx();
-            this.nextNoteTime = this.ctx.currentTime + 0.05;
+      const samples = new Float32Array(totalSamples);
+      let cursor = 0;
+
+      for (const [noteName, durBeats] of melody) {
+        const durSec = durBeats * beat;
+        const n = Math.floor(sampleRate * durSec);
+        const freq = notes[noteName];
+        if (freq > 0) {
+          // Biarkan resonansi denting berlanjut sedikit melewati durasi ketukan
+          const ringLen = Math.min(totalSamples - cursor, Math.floor(sampleRate * (durSec + 0.35)));
+          for (let i = 0; i < ringLen; i++) {
+            const t = i / sampleRate;
+            const wave =
+              0.72 * Math.sin(2 * Math.PI * freq * t) +
+              0.20 * Math.sin(2 * Math.PI * freq * 2 * t) +
+              0.08 * Math.sin(2 * Math.PI * freq * 3 * t) * Math.exp(-14 * t);
+            const attack = Math.min(t / 0.015, 1.0);
+            const decay = Math.exp(-3.1 * t);
+            samples[cursor + i] += wave * attack * decay * 0.28;
           }
         }
+        cursor += n;
+      }
+
+      // Encode ke 16-bit Mono PCM WAV
+      const dataBytes = totalSamples * 2;
+      const buffer = new ArrayBuffer(44 + dataBytes);
+      const view = new DataView(buffer);
+      const writeStr = (offset, str) => {
+        for (let i = 0; i < str.length; i++) view.setUint8(offset + i, str.charCodeAt(i));
+      };
+
+      writeStr(0, "RIFF");
+      view.setUint32(4, 36 + dataBytes, true);
+      writeStr(8, "WAVE");
+      writeStr(12, "fmt ");
+      view.setUint32(16, 16, true);
+      view.setUint16(20, 1, true);
+      view.setUint16(22, 1, true);
+      view.setUint32(24, sampleRate, true);
+      view.setUint32(28, sampleRate * 2, true);
+      view.setUint16(32, 2, true);
+      view.setUint16(34, 16, true);
+      writeStr(36, "data");
+      view.setUint32(40, dataBytes, true);
+
+      let offset = 44;
+      for (let i = 0; i < totalSamples; i++) {
+        const s = Math.max(-1, Math.min(1, samples[i]));
+        view.setInt16(offset, s < 0 ? s * 0x8000 : s * 0x7fff, true);
+        offset += 2;
+      }
+
+      return URL.createObjectURL(new Blob([buffer], { type: "audio/wav" }));
+    }
+
+    class SoundController {
+      constructor() {
+        this.audioEl = document.getElementById("bgm");
+        this.audioEl.src = createBirthdayWavUrl();
+        this.audioEl.volume = 0.85;
+        this.muted = false;
+        this.ctx = null;
+        this.tryAutoplay();
+      }
+
+      tryAutoplay() {
+        if (this.muted) return;
+        const p = this.audioEl.play();
+        if (p && typeof p.catch === "function") {
+          p.catch(() => {});
+        }
+        if (!this.ctx) {
+          const AudioCtx = window.AudioContext || window.webkitAudioContext;
+          if (AudioCtx) this.ctx = new AudioCtx();
+        }
         if (this.ctx && this.ctx.state === "suspended") {
-          this.ctx.resume().then(() => {
-            if (this.ctx.state === "running") {
-              this.nextNoteTime = this.ctx.currentTime + 0.05;
-            }
-          }).catch(() => {});
+          this.ctx.resume().catch(() => {});
         }
       }
 
       toggleMute() {
-        this.unlock();
         this.muted = !this.muted;
-        if (!this.muted && this.ctx) {
-          this.nextNoteTime = this.ctx.currentTime + 0.05;
-        }
-      }
-
-      playTone(freq, startTime, duration, volume = 0.14) {
-        if (!this.ctx || this.muted || freq <= 0) return;
-        const osc1 = this.ctx.createOscillator();
-        const osc2 = this.ctx.createOscillator();
-        const gain = this.ctx.createGain();
-
-        osc1.type = "sine";
-        osc1.frequency.setValueAtTime(freq, startTime);
-        osc2.type = "triangle";
-        osc2.frequency.setValueAtTime(freq * 2, startTime);
-
-        const subGain = this.ctx.createGain();
-        subGain.gain.setValueAtTime(0.22, startTime);
-
-        gain.gain.setValueAtTime(0.0001, startTime);
-        gain.gain.linearRampToValueAtTime(volume, startTime + 0.015);
-        gain.gain.exponentialRampToValueAtTime(0.0001, startTime + duration * 1.35);
-
-        osc1.connect(gain);
-        osc2.connect(subGain);
-        subGain.connect(gain);
-        gain.connect(this.ctx.destination);
-
-        osc1.start(startTime);
-        osc2.start(startTime);
-        osc1.stop(startTime + duration * 1.4);
-        osc2.stop(startTime + duration * 1.4);
-      }
-
-      update() {
-        if (!this.ctx || this.muted || this.ctx.state !== "running") return;
-        // Cegah penumpukan nada jika pengguna sempat berpindah tab/aplikasi di HP
-        if (this.nextNoteTime < this.ctx.currentTime) {
-          this.nextNoteTime = this.ctx.currentTime + 0.05;
-        }
-        while (this.nextNoteTime < this.ctx.currentTime + 0.25) {
-          const [noteName, durBeats] = this.melody[this.noteIndex];
-          const durSec = durBeats * this.beat;
-          this.playTone(this.notes[noteName], this.nextNoteTime, durSec);
-          this.nextNoteTime += durSec;
-          this.noteIndex = (this.noteIndex + 1) % this.melody.length;
-        }
+        this.audioEl.muted = this.muted;
+        if (!this.muted) this.tryAutoplay();
       }
 
       playBlow() {
-        this.unlock();
+        this.tryAutoplay();
         if (!this.ctx || this.muted) return;
         const now = this.ctx.currentTime;
+
         const bufSize = Math.floor(this.ctx.sampleRate * 0.45);
         const buffer = this.ctx.createBuffer(1, bufSize, this.ctx.sampleRate);
         const data = buffer.getChannelData(0);
@@ -250,7 +249,7 @@
 
         const gain = this.ctx.createGain();
         gain.gain.setValueAtTime(0.001, now);
-        gain.gain.linearRampToValueAtTime(0.22, now + 0.14);
+        gain.gain.linearRampToValueAtTime(0.24, now + 0.14);
         gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.45);
 
         noise.connect(filter);
@@ -259,22 +258,30 @@
         noise.start(now);
 
         [392.0, 493.88, 587.33, 783.99, 987.77].forEach((f, idx) => {
-          this.playTone(f, now + idx * 0.065, 0.45, 0.11);
+          const osc = this.ctx.createOscillator();
+          const g = this.ctx.createGain();
+          osc.type = "sine";
+          osc.frequency.setValueAtTime(f, now + idx * 0.065);
+          g.gain.setValueAtTime(0.0001, now + idx * 0.065);
+          g.gain.linearRampToValueAtTime(0.12, now + idx * 0.065 + 0.015);
+          g.gain.exponentialRampToValueAtTime(0.0001, now + idx * 0.065 + 0.5);
+          osc.connect(g);
+          g.connect(this.ctx.destination);
+          osc.start(now + idx * 0.065);
+          osc.stop(now + idx * 0.065 + 0.55);
         });
       }
 
       playFirework() {
-        if (!this.ctx || this.muted) return;
+        if (!this.ctx || this.muted || this.ctx.state !== "running") return;
         const now = this.ctx.currentTime;
         const osc = this.ctx.createOscillator();
         const gain = this.ctx.createGain();
         osc.type = "sine";
         osc.frequency.setValueAtTime(125, now);
         osc.frequency.exponentialRampToValueAtTime(36, now + 0.25);
-
         gain.gain.setValueAtTime(0.14, now);
         gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.28);
-
         osc.connect(gain);
         gain.connect(this.ctx.destination);
         osc.start(now);
@@ -316,9 +323,82 @@
       return masks;
     }
 
-    // --- HELPER FRAMEBUFFER (104x128 RGB FLOAT) ---
-    const img = new Float32Array(GRID_W * GRID_H * 3);
+    // --- GRID DINAMIS MENGIKUTI LAYAR PENUH MOBILE / DESKTOP ---
+    const canvas = document.getElementById("screen");
+    const ctx = canvas.getContext("2d");
 
+    let GRID_W = 104;
+    let GRID_H = 184;
+    let SCREEN_W = GRID_W * CELL_SIZE;
+    let SCREEN_H = GRID_H * CELL_SIZE;
+    let WATER_Y = 124;
+    let img = new Float32Array(GRID_W * GRID_H * 3);
+    let outImageData = ctx.createImageData(SCREEN_W, SCREEN_H);
+    let outPixels32 = new Uint32Array(outImageData.data.buffer);
+
+    let stars = [];
+    let lanterns = [];
+    let petals = [];
+    let fireflies = [];
+
+    function initEntities() {
+      stars = Array.from({ length: 55 }, () => ({
+        x: Math.floor(2 + Math.random() * (GRID_W - 4)),
+        y: Math.floor(2 + Math.random() * Math.max(10, WATER_Y - 14)),
+        phase: Math.random() * 6.28
+      }));
+
+      lanterns = Array.from({ length: 8 }, () => ({
+        x: 8 + Math.random() * (GRID_W - 16),
+        y: 15 + Math.random() * Math.max(20, WATER_Y - 25),
+        vy: 0.08 + Math.random() * 0.08,
+        phase: Math.random() * 6.28
+      }));
+
+      petals = Array.from({ length: 20 }, () => ({
+        x: Math.max(20, GRID_W - 58) + Math.random() * 56,
+        y: 5 + Math.random() * Math.max(20, WATER_Y - 15),
+        vx: -0.25 + Math.random() * 0.17,
+        vy: 0.18 + Math.random() * 0.17,
+        phase: Math.random() * 6.28
+      }));
+
+      fireflies = Array.from({ length: 18 }, () => ({
+        x: 5 + Math.random() * (GRID_W - 10),
+        y: Math.floor(WATER_Y * 0.4) + Math.random() * Math.floor(WATER_Y * 0.55),
+        phase: Math.random() * 6.28
+      }));
+    }
+
+    function resizeViewport() {
+      const vw = Math.max(1, window.innerWidth);
+      const vh = Math.max(1, window.innerHeight);
+      const aspect = vw / vh;
+
+      if (aspect < 1.0) {
+        GRID_W = 104;
+        GRID_H = Math.max(128, Math.min(240, Math.round(GRID_W / aspect)));
+      } else {
+        GRID_H = 128;
+        GRID_W = Math.max(104, Math.min(240, Math.round(GRID_H * aspect)));
+      }
+
+      SCREEN_W = GRID_W * CELL_SIZE;
+      SCREEN_H = GRID_H * CELL_SIZE;
+      WATER_Y = Math.floor(GRID_H * 0.68);
+
+      canvas.width = SCREEN_W;
+      canvas.height = SCREEN_H;
+      img = new Float32Array(GRID_W * GRID_H * 3);
+      outImageData = ctx.createImageData(SCREEN_W, SCREEN_H);
+      outPixels32 = new Uint32Array(outImageData.data.buffer);
+      initEntities();
+    }
+
+    resizeViewport();
+    window.addEventListener("resize", resizeViewport);
+
+    // --- HELPER GAMBAR FRAMEBUFFER ---
     function setPixel(x, y, col) {
       x = Math.round(x);
       y = Math.round(y);
@@ -439,8 +519,8 @@
         fillCircle(bx, by, thick, PALETTE.branch);
       }
       const leaves = [
-        [95, 6, 13, 8], [82, 9, 12, 7], [68, 12, 10, 6],
-        [92, 15, 11, 7], [76, 17, 9, 5], [58, 15, 7, 4]
+        [GRID_W - 9, 6, 13, 8], [GRID_W - 22, 9, 12, 7], [GRID_W - 36, 12, 10, 6],
+        [GRID_W - 12, 15, 11, 7], [GRID_W - 28, 17, 9, 5], [GRID_W - 46, 15, 7, 4]
       ];
       leaves.forEach(([lx, ly, rx, ry], idx) => {
         const sway = Math.sin(t * 1.4 + idx) * 1.1;
@@ -471,50 +551,15 @@
       fillCircle(hx, hy, 1.5, centerCol);
     }
 
-    // --- INISIALISASI SCENE & ENTITAS ---
-    const canvas = document.getElementById("screen");
-    canvas.width = SCREEN_W;
-    canvas.height = SCREEN_H;
-    const ctx = canvas.getContext("2d");
-    const outImageData = ctx.createImageData(SCREEN_W, SCREEN_H);
-    const outPixels = outImageData.data;
-
     const glyphMasks = createGlyphMasks();
     const sound = new SoundEngine();
 
-    // Coba putar musik otomatis saat halaman dibuka
-    sound.unlock();
-    window.addEventListener("load", () => sound.unlock());
-    document.addEventListener("visibilitychange", () => {
-      if (!document.hidden && !sound.muted) sound.unlock();
+    // Pemicu autoplay agresif saat halaman masuk maupun sentuhan pertama
+    window.addEventListener("DOMContentLoaded", () => sound.tryAutoplay());
+    window.addEventListener("load", () => sound.tryAutoplay());
+    ["touchstart", "pointerdown", "click", "keydown", "scroll"].forEach((evt) => {
+      window.addEventListener(evt, () => sound.tryAutoplay(), { capture: true, passive: true });
     });
-
-    const stars = Array.from({ length: 45 }, () => ({
-      x: Math.floor(2 + Math.random() * (GRID_W - 4)),
-      y: Math.floor(2 + Math.random() * (WATER_Y - 14)),
-      phase: Math.random() * 6.28
-    }));
-
-    const lanterns = Array.from({ length: 7 }, () => ({
-      x: 8 + Math.random() * (GRID_W - 16),
-      y: 15 + Math.random() * 55,
-      vy: 0.08 + Math.random() * 0.08,
-      phase: Math.random() * 6.28
-    }));
-
-    const petals = Array.from({ length: 18 }, () => ({
-      x: 45 + Math.random() * (GRID_W - 47),
-      y: 5 + Math.random() * 70,
-      vx: -0.25 + Math.random() * 0.17,
-      vy: 0.18 + Math.random() * 0.17,
-      phase: Math.random() * 6.28
-    }));
-
-    const fireflies = Array.from({ length: 16 }, () => ({
-      x: 5 + Math.random() * (GRID_W - 10),
-      y: 35 + Math.random() * (WATER_Y - 39),
-      phase: Math.random() * 6.28
-    }));
 
     let wished = false;
     let wishTimer = 0;
@@ -526,20 +571,15 @@
       const rect = canvas.getBoundingClientRect();
       const gx = Math.floor(((clientX - rect.left) / rect.width) * GRID_W);
       const gy = Math.floor(((clientY - rect.top) / rect.height) * GRID_H);
-      const wasLocked = !sound.ctx || sound.ctx.state !== "running";
 
-      // Area tombol sentuh diperluas agar mudah ditekan jari di layar HP
-      if (gy >= 0 && gy <= 11 && gx >= 87 && gx <= 95) {
+      if (gy >= 0 && gy <= 11 && gx >= GRID_W - 17 && gx <= GRID_W - 9) {
         sound.toggleMute();
-      } else if (gy >= 0 && gy <= 11 && gx >= 96 && gx <= 103) {
-        sound.unlock();
+      } else if (gy >= 0 && gy <= 11 && gx >= GRID_W - 8 && gx <= GRID_W - 1) {
+        sound.tryAutoplay();
         wished = false;
         fireworks = [];
       } else {
-        sound.unlock();
-        // Jika browser HP sebelumnya menahan audio, sentuhan pertama menyalakan musik dulu
-        if (wasLocked) return;
-
+        sound.tryAutoplay();
         if (!wished) {
           wished = true;
           wishTimer = 0;
@@ -553,10 +593,7 @@
       handlePointer(e.clientX, e.clientY);
     });
 
-    window.addEventListener("touchstart", () => sound.unlock(), { passive: true });
-
     window.addEventListener("keydown", (e) => {
-      sound.unlock();
       if (e.code === "Space" && !wished) {
         wished = true;
         wishTimer = 0;
@@ -576,7 +613,7 @@
       if (now - lastFrameTime < 32) return;
       lastFrameTime = now;
 
-      sound.update();
+      const cx = Math.floor(GRID_W / 2);
 
       // 1. Gradien langit + god rays
       for (let y = 0; y < WATER_Y; y++) {
@@ -586,7 +623,7 @@
         const b = PALETTE.sky_top[2] * (1 - ratio) + PALETTE.sky_horizon[2] * ratio;
         const beamFade = Math.max(0, 1 - y / WATER_Y);
         for (let x = 0; x < GRID_W; x++) {
-          const beam = Math.exp(-Math.pow((x - y * 0.55 - 6) / 20.0, 2)) * beamFade;
+          const beam = Math.exp(-Math.pow((x - y * 0.45 - 6) / 22.0, 2)) * beamFade;
           const idx = (y * GRID_W + x) * 3;
           img[idx] = r + PALETTE.god_ray[0] * beam;
           img[idx + 1] = g + PALETTE.god_ray[1] * beam;
@@ -607,7 +644,7 @@
 
       if (!shootingStar && Math.random() < 0.015) {
         shootingStar = {
-          x: 25 + Math.random() * 60,
+          x: 25 + Math.random() * Math.max(20, GRID_W - 35),
           y: 4 + Math.random() * 18,
           vx: -1.6, vy: 0.85, life: 18
         };
@@ -644,8 +681,8 @@
         wishTimer += 0.05;
         if (Math.floor(wishTimer * 20) % 16 === 1 && fireworks.length < 90) {
           sound.playFirework();
-          const fx0 = 22 + Math.random() * 60;
-          const fy0 = 18 + Math.random() * 26;
+          const fx0 = 20 + Math.random() * Math.max(20, GRID_W - 40);
+          const fy0 = Math.floor(WATER_Y * 0.22) + Math.random() * Math.floor(WATER_Y * 0.32);
           const fwCol = PALETTE.fireworks[Math.floor(Math.random() * PALETTE.fireworks.length)];
           for (let a = 0; a < 24; a++) {
             const ang = (2 * Math.PI * a) / 24;
@@ -681,73 +718,73 @@
         pt.x += pt.vx + Math.sin(t * 2.0 + pt.phase) * 0.15;
         pt.y += pt.vy;
         if (pt.y >= WATER_Y - 1 || pt.x < 2) {
-          pt.x = 55 + Math.random() * (GRID_W - 57);
+          pt.x = Math.max(20, GRID_W - 50) + Math.random() * 48;
           pt.y = 6 + Math.random() * 12;
         }
         if (Math.round(pt.y) < WATER_Y) setPixel(pt.x, pt.y, PALETTE.petal);
       }
 
-      // 5. Teks Banner
+      // 5. Teks Banner (Otomatis di tengah layar)
+      const textTop = Math.max(6, Math.floor(WATER_Y * 0.16));
       if (!wished) {
-        addGlow(52, 11, 26, [255, 195, 120], 0.24);
-        drawBitmapText("HAPPY", 42, 5, PALETTE.text_happy);
-        drawBitmapText("BIRTHDAY", 36, 12, PALETTE.text_bday);
+        addGlow(cx, textTop + 6, 26, [255, 195, 120], 0.24);
+        drawBitmapText("HAPPY", cx - 10, textTop, PALETTE.text_happy);
+        drawBitmapText("BIRTHDAY", cx - 16, textTop + 7, PALETTE.text_bday);
       } else {
-        addGlow(52, 11, 30, [140, 235, 255], 0.32);
-        drawBitmapText("MAKE A", 40, 5, PALETTE.text_happy);
-        drawBitmapText("WISH!", 42, 12, PALETTE.text_wish);
+        addGlow(cx, textTop + 6, 30, [140, 235, 255], 0.32);
+        drawBitmapText("MAKE A", cx - 12, textTop, PALETTE.text_happy);
+        drawBitmapText("WISH!", cx - 10, textTop + 7, PALETTE.text_wish);
       }
 
       // 6. Dermaga & Bunga
-      fillRect(10, WATER_Y - 3, GRID_W - 10, WATER_Y, PALETTE.dock_dark);
-      fillRect(14, WATER_Y - 4, GRID_W - 14, WATER_Y - 3, PALETTE.dock_light);
+      fillRect(Math.max(4, cx - 42), WATER_Y - 3, Math.min(GRID_W - 4, cx + 42), WATER_Y, PALETTE.dock_dark);
+      fillRect(Math.max(8, cx - 38), WATER_Y - 4, Math.min(GRID_W - 8, cx + 38), WATER_Y - 3, PALETTE.dock_light);
 
       const flowerSpecs = [
-        [16, 21, 0.0, PALETTE.flowers[0]],
-        [24, 15, 1.4, PALETTE.flowers[1]],
-        [80, 16, 2.2, PALETTE.flowers[2]],
-        [88, 22, 3.1, PALETTE.flowers[3]]
+        [Math.max(6, cx - 36), 21, 0.0, PALETTE.flowers[0]],
+        [Math.max(12, cx - 28), 15, 1.4, PALETTE.flowers[1]],
+        [Math.min(GRID_W - 12, cx + 28), 16, 2.2, PALETTE.flowers[2]],
+        [Math.min(GRID_W - 6, cx + 36), 22, 3.1, PALETTE.flowers[3]]
       ];
       for (const [bx, bh, bf, [petalCol, centerCol]] of flowerSpecs) {
         drawFlower(bx, WATER_Y - 3, bh, bf, petalCol, centerCol, t);
       }
 
       // 7. Kue Ulang Tahun 2 Tingkat
-      const cxKue = 52;
-      fillEllipse(cxKue, WATER_Y - 4, 23, 2.2, PALETTE.plate_base);
-      fillEllipse(cxKue, WATER_Y - 4.4, 18, 1.4, PALETTE.plate_rim);
+      fillEllipse(cx, WATER_Y - 4, 23, 2.2, PALETTE.plate_base);
+      fillEllipse(cx, WATER_Y - 4.4, 18, 1.4, PALETTE.plate_rim);
 
-      fillRect(cxKue - 17, WATER_Y - 18, cxKue + 17, WATER_Y - 5, PALETTE.cake_choco);
-      fillRect(cxKue + 12, WATER_Y - 18, cxKue + 17, WATER_Y - 5, PALETTE.cake_choco_shade);
-      fillRect(cxKue - 17, WATER_Y - 20, cxKue + 17, WATER_Y - 18, PALETTE.cream);
-      for (let x = cxKue - 17; x < cxKue + 17; x++) {
+      fillRect(cx - 17, WATER_Y - 18, cx + 17, WATER_Y - 5, PALETTE.cake_choco);
+      fillRect(cx + 12, WATER_Y - 18, cx + 17, WATER_Y - 5, PALETTE.cake_choco_shade);
+      fillRect(cx - 17, WATER_Y - 20, cx + 17, WATER_Y - 18, PALETTE.cream);
+      for (let x = cx - 17; x < cx + 17; x++) {
         const drip = Math.floor(2.0 * (0.5 + 0.5 * Math.sin(x * 0.65)));
         fillRect(x, WATER_Y - 18, x + 1, WATER_Y - 18 + drip, PALETTE.cream);
       }
 
-      fillRect(cxKue - 12, WATER_Y - 31, cxKue + 12, WATER_Y - 20, PALETTE.cake_berry);
-      fillRect(cxKue + 8, WATER_Y - 31, cxKue + 12, WATER_Y - 20, PALETTE.cake_berry_shade);
-      fillRect(cxKue - 12, WATER_Y - 33, cxKue + 12, WATER_Y - 31, PALETTE.cream);
-      for (let x = cxKue - 12; x < cxKue + 12; x++) {
+      fillRect(cx - 12, WATER_Y - 31, cx + 12, WATER_Y - 20, PALETTE.cake_berry);
+      fillRect(cx + 8, WATER_Y - 31, cx + 12, WATER_Y - 20, PALETTE.cake_berry_shade);
+      fillRect(cx - 12, WATER_Y - 33, cx + 12, WATER_Y - 31, PALETTE.cream);
+      for (let x = cx - 12; x < cx + 12; x++) {
         const drip = Math.floor(1.8 * (0.5 + 0.5 * Math.cos(x * 0.75)));
         fillRect(x, WATER_Y - 31, x + 1, WATER_Y - 31 + drip, PALETTE.cream);
       }
 
-      fillCircle(cxKue - 8, WATER_Y - 34, 1.6, PALETTE.cherry);
-      fillCircle(cxKue + 8, WATER_Y - 34, 1.6, PALETTE.cherry);
+      fillCircle(cx - 8, WATER_Y - 34, 1.6, PALETTE.cherry);
+      fillCircle(cx + 8, WATER_Y - 34, 1.6, PALETTE.cherry);
 
       // 8. Lilin & Api
-      fillRect(cxKue - 1, WATER_Y - 43, cxKue + 2, WATER_Y - 33, PALETTE.candle_body);
+      fillRect(cx - 1, WATER_Y - 43, cx + 2, WATER_Y - 33, PALETTE.candle_body);
       for (let sy = WATER_Y - 42; sy < WATER_Y - 33; sy += 3) {
-        fillRect(cxKue - 1, sy, cxKue + 2, sy + 1, PALETTE.candle_stripe);
+        fillRect(cx - 1, sy, cx + 2, sy + 1, PALETTE.candle_stripe);
       }
-      setPixel(cxKue, WATER_Y - 45, PALETTE.wick);
-      setPixel(cxKue, WATER_Y - 44, PALETTE.wick);
+      setPixel(cx, WATER_Y - 45, PALETTE.wick);
+      setPixel(cx, WATER_Y - 44, PALETTE.wick);
 
       if (!wished) {
         const swayFlame = Math.sin(t * 9.5) * 0.7 + Math.cos(t * 14.0) * 0.3;
         const pulse = 1.0 + 0.14 * Math.sin(t * 11.0);
-        const fx = cxKue + swayFlame;
+        const fx = cx + swayFlame;
         const fy = WATER_Y - 48.5;
         addGlow(fx, fy, 38 * pulse, PALETTE.flame_glow_outer, 0.55);
         addGlow(fx, fy, 13 * pulse, PALETTE.flame_glow_inner, 0.75);
@@ -755,7 +792,7 @@
         fillEllipse(fx, fy + 0.5, 1.1, 2.0 * pulse, PALETTE.flame_core);
       } else {
         for (let s = 0; s < 14; s++) {
-          const sx = Math.round(cxKue + Math.sin(t * 4.0 + s * 0.5) * (0.4 + s * 0.18));
+          const sx = Math.round(cx + Math.sin(t * 4.0 + s * 0.5) * (0.4 + s * 0.18));
           const sy = WATER_Y - 46 - s;
           if (sy >= 0 && sy < WATER_Y) {
             const fade = (1 - s / 14) * 140;
@@ -776,7 +813,7 @@
       const waterH = GRID_H - WATER_Y;
       for (let r = 0; r < waterH; r++) {
         const y = WATER_Y + r;
-        const srcY = WATER_Y - 1 - r;
+        const srcY = Math.max(0, WATER_Y - 1 - r);
         const waveShift = Math.round(Math.sin(r * 0.85 + t * 4.2) * 1.7);
         for (let x = 0; x < GRID_W; x++) {
           const srcX = Math.max(0, Math.min(GRID_W - 1, x + waveShift));
@@ -789,20 +826,11 @@
         }
       }
 
-      // 11. Ikon UI Sentuh Pojok Kanan Atas & Petunjuk Autoplay HP
-      drawIcon5x5(sound.muted ? ICON_SOUND_OFF : ICON_SOUND_ON, 90, 2, sound.muted ? PALETTE.ui_muted : PALETTE.ui_active);
-      drawIcon5x5(ICON_RESET, 98, 2, PALETTE.ui_active);
+      // 11. Ikon UI Sentuh Pojok Kanan Atas
+      drawIcon5x5(sound.muted ? ICON_SOUND_OFF : ICON_SOUND_ON, GRID_W - 15, 3, sound.muted ? PALETTE.ui_muted : PALETTE.ui_active);
+      drawIcon5x5(ICON_RESET, GRID_W - 7, 3, PALETTE.ui_active);
 
-      if (!sound.muted && (!sound.ctx || sound.ctx.state !== "running")) {
-        const blink = 0.55 + 0.45 * Math.sin(t * 4.0);
-        drawBitmapText("TAP FOR MUSIC", 26, 120, [
-          PALETTE.text_happy[0] * blink,
-          PALETTE.text_happy[1] * blink,
-          PALETTE.text_happy[2] * blink
-        ]);
-      }
-
-      // 12. Render Grid ke Karakter ASCII Berwarna
+      // 12. Render Grid ke Karakter ASCII Berwarna (32-bit Fast Buffer)
       const numChars = ASCII_CHARS.length;
       const bgR = PALETTE.bg_void[0], bgG = PALETTE.bg_void[1], bgB = PALETTE.bg_void[2];
 
@@ -824,16 +852,15 @@
           const basePx = gx * CELL_SIZE;
           const basePy = gy * CELL_SIZE;
           for (let my = 0; my < CELL_SIZE; my++) {
-            const rowOffset = ((basePy + my) * SCREEN_W + basePx) * 4;
+            const rowOffset = (basePy + my) * SCREEN_W + basePx;
             const maskRow = my * CELL_SIZE;
             for (let mx = 0; mx < CELL_SIZE; mx++) {
               const m = mask[maskRow + mx];
               const inv = 1.0 - m;
-              const p = rowOffset + mx * 4;
-              outPixels[p] = br * m + bgR * inv;
-              outPixels[p + 1] = bg * m + bgG * inv;
-              outPixels[p + 2] = bb * m + bgB * inv;
-              outPixels[p + 3] = 255;
+              const pr = (br * m + bgR * inv) | 0;
+              const pg = (bg * m + bgG * inv) | 0;
+              const pb = (bb * m + bgB * inv) | 0;
+              outPixels32[rowOffset + mx] = 0xff000000 | (pb << 16) | (pg << 8) | pr;
             }
           }
         }
