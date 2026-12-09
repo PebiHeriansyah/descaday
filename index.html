@@ -1,0 +1,797 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Happy Birthday ✨</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; -webkit-tap-highlight-color: transparent; }
+    html, body {
+      width: 100%; height: 100%;
+      background-color: #050812;
+      display: flex; align-items: center; justify-content: center;
+      overflow: hidden;
+    }
+    canvas {
+      max-width: 100vw;
+      max-height: 100vh;
+      width: auto;
+      height: auto;
+      aspect-ratio: 104 / 128;
+      image-rendering: pixelated;
+      cursor: pointer;
+      box-shadow: 0 0 40px rgba(0, 0, 0, 0.85);
+    }
+  </style>
+</head>
+<body>
+  <canvas id="screen"></canvas>
+
+  <script>
+    const GRID_W = 104;
+    const GRID_H = 128;
+    const CELL_SIZE = 6;
+    const SCREEN_W = GRID_W * CELL_SIZE;
+    const SCREEN_H = GRID_H * CELL_SIZE;
+    const WATER_Y = 86;
+
+    const ASCII_CHARS = " .'`^\",:;Il!i><~+_-?][}{1)(|\\\\/tfjrxnuvczXYUJCLQ0OZmwqpdbkhao*#MW&8%B@$";
+
+    const FONT_3X5 = {
+      H: ["#.#", "#.#", "###", "#.#", "#.#"],
+      A: [".#.", "#.#", "###", "#.#", "#.#"],
+      P: ["##.", "#.#", "##.", "#..", "#.."],
+      Y: ["#.#", "#.#", ".#.", ".#.", ".#."],
+      B: ["##.", "#.#", "##.", "#.#", "##."],
+      I: ["###", ".#.", ".#.", ".#.", "###"],
+      R: ["##.", "#.#", "##.", "#.#", "#.#"],
+      T: ["###", ".#.", ".#.", ".#.", ".#."],
+      D: ["##.", "#.#", "#.#", "#.#", "##."],
+      M: ["#.#", "###", "###", "#.#", "#.#"],
+      K: ["#.#", "#.#", "##.", "#.#", "#.#"],
+      E: ["###", "#..", "###", "#..", "###"],
+      W: ["#.#", "#.#", "###", "###", "#.#"],
+      S: [".##", "#..", ".#.", "..#", "##."],
+      "!": [".#.", ".#.", ".#.", "...", ".#."],
+      " ": ["...", "...", "...", "...", "..."]
+    };
+
+    const ICON_SOUND_ON = ["...##", "..###", "#####", "..###", "...##"];
+    const ICON_SOUND_OFF = ["#..##", ".###.", "#####", ".###.", "##..#"];
+    const ICON_RESET = [".###.", "#...#", "#..##", "#....", ".###."];
+
+    const PALETTE = {
+      bg_void: [5, 8, 18],
+      sky_top: [11, 16, 38],
+      sky_horizon: [28, 52, 82],
+      moon_glow: [85, 135, 195],
+      moon_core: [248, 245, 228],
+      god_ray: [26, 50, 74],
+      star: [195, 218, 255],
+      shooting_star: [255, 246, 214],
+      lantern_glow: [255, 158, 64],
+      lantern_core: [255, 238, 168],
+      branch: [14, 20, 32],
+      foliage: [
+        [22, 54, 58], [30, 74, 68], [38, 92, 76],
+        [18, 44, 48], [46, 106, 84], [56, 118, 90]
+      ],
+      petal: [255, 174, 208],
+      dock_dark: [36, 24, 28],
+      dock_light: [66, 44, 46],
+      stem_main: [46, 156, 92],
+      stem_shade: [30, 114, 68],
+      leaf_main: [58, 178, 102],
+      leaf_shade: [40, 142, 80],
+      flowers: [
+        [[255, 112, 150], [255, 218, 92]],
+        [[255, 158, 94], [255, 242, 168]],
+        [[188, 134, 252], [255, 224, 102]],
+        [[250, 104, 118], [255, 232, 120]]
+      ],
+      plate_base: [205, 220, 242],
+      plate_rim: [242, 248, 255],
+      cake_choco: [124, 62, 48],
+      cake_choco_shade: [88, 42, 38],
+      cake_berry: [236, 104, 148],
+      cake_berry_shade: [186, 68, 118],
+      cream: [255, 246, 240],
+      cherry: [235, 42, 74],
+      candle_body: [246, 250, 255],
+      candle_stripe: [86, 207, 225],
+      wick: [62, 48, 52],
+      flame_glow_outer: [255, 168, 68],
+      flame_glow_inner: [255, 236, 148],
+      flame_outer: [255, 132, 36],
+      flame_core: [255, 250, 215],
+      firefly: [208, 255, 124],
+      fireworks: [
+        [255, 118, 168], [102, 232, 255],
+        [255, 214, 92], [196, 138, 255], [114, 242, 184]
+      ],
+      text_happy: [255, 242, 192],
+      text_bday: [255, 202, 228],
+      text_wish: [148, 244, 255],
+      ui_active: [225, 240, 255],
+      ui_muted: [110, 125, 150],
+      water_mult: [0.38, 0.56, 0.72],
+      water_base: [6, 18, 34],
+      water_shimmer: [28, 54, 70]
+    };
+
+    // --- MESIN AUDIO KOTAK MUSIK & SFX (WEB AUDIO API) ---
+    class SoundEngine {
+      constructor() {
+        this.ctx = null;
+        this.muted = false;
+        this.noteIndex = 0;
+        this.nextNoteTime = 0;
+        this.notes = {
+          D4: 293.66, E4: 329.63, Fs4: 369.99, G4: 392.00,
+          A4: 440.00, B4: 493.88, C5: 523.25, D5: 587.33, REST: 0
+        };
+        this.beat = 0.44;
+        this.melody = [
+          ["D4", 0.75], ["D4", 0.25], ["E4", 1.0], ["D4", 1.0], ["G4", 1.0], ["Fs4", 2.0],
+          ["D4", 0.75], ["D4", 0.25], ["E4", 1.0], ["D4", 1.0], ["A4", 1.0], ["G4", 2.0],
+          ["D4", 0.75], ["D4", 0.25], ["D5", 1.0], ["B4", 1.0], ["G4", 1.0], ["Fs4", 1.0], ["E4", 2.0],
+          ["C5", 0.75], ["C5", 0.25], ["B4", 1.0], ["G4", 1.0], ["A4", 1.0], ["G4", 2.4],
+          ["REST", 1.1]
+        ];
+      }
+
+      unlock() {
+        if (!this.ctx) {
+          const AudioCtx = window.AudioContext || window.webkitAudioContext;
+          if (AudioCtx) {
+            this.ctx = new AudioCtx();
+            this.nextNoteTime = this.ctx.currentTime + 0.05;
+          }
+        }
+        if (this.ctx && this.ctx.state === "suspended") {
+          this.ctx.resume();
+        }
+      }
+
+      toggleMute() {
+        this.unlock();
+        this.muted = !this.muted;
+        if (!this.muted && this.ctx) {
+          this.nextNoteTime = this.ctx.currentTime + 0.05;
+        }
+      }
+
+      playTone(freq, startTime, duration, volume = 0.14) {
+        if (!this.ctx || this.muted || freq <= 0) return;
+        const osc1 = this.ctx.createOscillator();
+        const osc2 = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+
+        osc1.type = "sine";
+        osc1.frequency.setValueAtTime(freq, startTime);
+        osc2.type = "triangle";
+        osc2.frequency.setValueAtTime(freq * 2, startTime);
+
+        const subGain = this.ctx.createGain();
+        subGain.gain.setValueAtTime(0.22, startTime);
+
+        gain.gain.setValueAtTime(0.0001, startTime);
+        gain.gain.linearRampToValueAtTime(volume, startTime + 0.015);
+        gain.gain.exponentialRampToValueAtTime(0.0001, startTime + duration * 1.35);
+
+        osc1.connect(gain);
+        osc2.connect(subGain);
+        subGain.connect(gain);
+        gain.connect(this.ctx.destination);
+
+        osc1.start(startTime);
+        osc2.start(startTime);
+        osc1.stop(startTime + duration * 1.4);
+        osc2.stop(startTime + duration * 1.4);
+      }
+
+      update() {
+        if (!this.ctx || this.muted || this.ctx.state !== "running") return;
+        while (this.nextNoteTime < this.ctx.currentTime + 0.25) {
+          const [noteName, durBeats] = this.melody[this.noteIndex];
+          const durSec = durBeats * this.beat;
+          this.playTone(this.notes[noteName], this.nextNoteTime, durSec);
+          this.nextNoteTime += durSec;
+          this.noteIndex = (this.noteIndex + 1) % this.melody.length;
+        }
+      }
+
+      playBlow() {
+        this.unlock();
+        if (!this.ctx || this.muted) return;
+        const now = this.ctx.currentTime;
+        // Hembusan angin lembut
+        const bufSize = Math.floor(this.ctx.sampleRate * 0.45);
+        const buffer = this.ctx.createBuffer(1, bufSize, this.ctx.sampleRate);
+        const data = buffer.getChannelData(0);
+        for (let i = 0; i < bufSize; i++) data[i] = Math.random() * 2 - 1;
+
+        const noise = this.ctx.createBufferSource();
+        noise.buffer = buffer;
+
+        const filter = this.ctx.createBiquadFilter();
+        filter.type = "lowpass";
+        filter.frequency.setValueAtTime(520, now);
+
+        const gain = this.ctx.createGain();
+        gain.gain.setValueAtTime(0.001, now);
+        gain.gain.linearRampToValueAtTime(0.22, now + 0.14);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.45);
+
+        noise.connect(filter);
+        filter.connect(gain);
+        gain.connect(this.ctx.destination);
+        noise.start(now);
+
+        // Kilau arpeggio Make a Wish
+        [392.0, 493.88, 587.33, 783.99, 987.77].forEach((f, idx) => {
+          this.playTone(f, now + idx * 0.065, 0.45, 0.11);
+        });
+      }
+
+      playFirework() {
+        if (!this.ctx || this.muted) return;
+        const now = this.ctx.currentTime;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = "sine";
+        osc.frequency.setValueAtTime(125, now);
+        osc.frequency.exponentialRampToValueAtTime(36, now + 0.25);
+
+        gain.gain.setValueAtTime(0.14, now);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.28);
+
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.3);
+      }
+    }
+
+    // --- PRE-RENDER GLYPH MASKS ASCII (6x6) ---
+    function createGlyphMasks() {
+      const c = document.createElement("canvas");
+      c.width = CELL_SIZE;
+      c.height = CELL_SIZE;
+      const g = c.getContext("2d", { willReadFrequently: true });
+      g.font = `bold ${CELL_SIZE + 1}px Consolas, "Courier New", monospace`;
+      g.textAlign = "center";
+      g.textBaseline = "middle";
+
+      const masks = [];
+      for (let i = 0; i < ASCII_CHARS.length; i++) {
+        g.fillStyle = "#000";
+        g.fillRect(0, 0, CELL_SIZE, CELL_SIZE);
+        const ch = ASCII_CHARS[i];
+        if (ch !== " ") {
+          g.fillStyle = "#fff";
+          g.fillText(ch, CELL_SIZE / 2, CELL_SIZE / 2 + 0.5);
+        }
+        const data = g.getImageData(0, 0, CELL_SIZE, CELL_SIZE).data;
+        const mask = new Float32Array(CELL_SIZE * CELL_SIZE);
+        let peak = 0;
+        for (let p = 0; p < mask.length; p++) {
+          mask[p] = data[p * 4] / 255.0;
+          if (mask[p] > peak) peak = mask[p];
+        }
+        if (peak > 0) {
+          for (let p = 0; p < mask.length; p++) mask[p] /= peak;
+        }
+        masks.push(mask);
+      }
+      return masks;
+    }
+
+    // --- HELPER FRAMEBUFFER (104x128 RGB FLOAT) ---
+    const img = new Float32Array(GRID_W * GRID_H * 3);
+
+    function setPixel(x, y, col) {
+      x = Math.round(x);
+      y = Math.round(y);
+      if (x >= 0 && x < GRID_W && y >= 0 && y < GRID_H) {
+        const idx = (y * GRID_W + x) * 3;
+        img[idx] = col[0];
+        img[idx + 1] = col[1];
+        img[idx + 2] = col[2];
+      }
+    }
+
+    function addPixel(x, y, col, scale = 1.0) {
+      x = Math.round(x);
+      y = Math.round(y);
+      if (x >= 0 && x < GRID_W && y >= 0 && y < GRID_H) {
+        const idx = (y * GRID_W + x) * 3;
+        img[idx] += col[0] * scale;
+        img[idx + 1] += col[1] * scale;
+        img[idx + 2] += col[2] * scale;
+      }
+    }
+
+    function fillRect(x0, y0, x1, y1, col) {
+      x0 = Math.max(0, Math.floor(x0));
+      x1 = Math.min(GRID_W, Math.floor(x1));
+      y0 = Math.max(0, Math.floor(y0));
+      y1 = Math.min(GRID_H, Math.floor(y1));
+      for (let y = y0; y < y1; y++) {
+        for (let x = x0; x < x1; x++) {
+          const idx = (y * GRID_W + x) * 3;
+          img[idx] = col[0];
+          img[idx + 1] = col[1];
+          img[idx + 2] = col[2];
+        }
+      }
+    }
+
+    function fillCircle(cx, cy, r, col) {
+      const r2 = r * r;
+      const x0 = Math.max(0, Math.floor(cx - r));
+      const x1 = Math.min(GRID_W - 1, Math.ceil(cx + r));
+      const y0 = Math.max(0, Math.floor(cy - r));
+      const y1 = Math.min(GRID_H - 1, Math.ceil(cy + r));
+      for (let y = y0; y <= y1; y++) {
+        for (let x = x0; x <= x1; x++) {
+          if ((x - cx) ** 2 + (y - cy) ** 2 <= r2) {
+            const idx = (y * GRID_W + x) * 3;
+            img[idx] = col[0];
+            img[idx + 1] = col[1];
+            img[idx + 2] = col[2];
+          }
+        }
+      }
+    }
+
+    function fillEllipse(cx, cy, rx, ry, col) {
+      const x0 = Math.max(0, Math.floor(cx - rx));
+      const x1 = Math.min(GRID_W - 1, Math.ceil(cx + rx));
+      const y0 = Math.max(0, Math.floor(cy - ry));
+      const y1 = Math.min(GRID_H - 1, Math.ceil(cy + ry));
+      for (let y = y0; y <= y1; y++) {
+        for (let x = x0; x <= x1; x++) {
+          if (((x - cx) / rx) ** 2 + ((y - cy) / ry) ** 2 <= 1.0) {
+            const idx = (y * GRID_W + x) * 3;
+            img[idx] = col[0];
+            img[idx + 1] = col[1];
+            img[idx + 2] = col[2];
+          }
+        }
+      }
+    }
+
+    function addGlow(cx, cy, radius, col, intensity = 1.0) {
+      const x0 = Math.max(0, Math.floor(cx - radius));
+      const x1 = Math.min(GRID_W - 1, Math.ceil(cx + radius));
+      const y0 = Math.max(0, Math.floor(cy - radius));
+      const y1 = Math.min(GRID_H - 1, Math.ceil(cy + radius));
+      for (let y = y0; y <= y1; y++) {
+        for (let x = x0; x <= x1; x++) {
+          const d = Math.hypot(x - cx, y - cy);
+          if (d < radius) {
+            const f = Math.pow(1.0 - d / radius, 2.3) * intensity;
+            const idx = (y * GRID_W + x) * 3;
+            img[idx] += col[0] * f;
+            img[idx + 1] += col[1] * f;
+            img[idx + 2] += col[2] * f;
+          }
+        }
+      }
+    }
+
+    function drawBitmapText(text, startX, startY, col) {
+      let cx = startX;
+      for (const ch of text) {
+        const pattern = FONT_3X5[ch] || FONT_3X5[" "];
+        for (let r = 0; r < 5; r++) {
+          for (let c = 0; c < 3; c++) {
+            if (pattern[r][c] === "#") setPixel(cx + c, startY + r, col);
+          }
+        }
+        cx += 4;
+      }
+    }
+
+    function drawIcon5x5(pattern, startX, startY, col) {
+      for (let r = 0; r < 5; r++) {
+        for (let c = 0; c < 5; c++) {
+          if (pattern[r][c] === "#") setPixel(startX + c, startY + r, col);
+        }
+      }
+    }
+
+    function drawTreeBranch(t) {
+      for (let i = 0; i < 42; i++) {
+        const bx = GRID_W - 1 - i;
+        const by = Math.floor(6 + Math.pow(i, 1.25) * 0.28 + Math.sin(t * 0.8 + i * 0.1) * 0.4);
+        const thick = Math.max(1, Math.floor(4.5 - i * 0.08));
+        fillCircle(bx, by, thick, PALETTE.branch);
+      }
+      const leaves = [
+        [95, 6, 13, 8], [82, 9, 12, 7], [68, 12, 10, 6],
+        [92, 15, 11, 7], [76, 17, 9, 5], [58, 15, 7, 4]
+      ];
+      leaves.forEach(([lx, ly, rx, ry], idx) => {
+        const sway = Math.sin(t * 1.4 + idx) * 1.1;
+        fillEllipse(lx + sway, ly, rx, ry, PALETTE.foliage[idx]);
+      });
+    }
+
+    function drawFlower(baseX, baseY, height, phase, petalCol, centerCol, t) {
+      const sway = Math.sin(t * 1.9 + phase) * 2.0;
+      for (let dy = 0; dy < height; dy++) {
+        const ratio = dy / Math.max(1, height);
+        const sx = Math.round(baseX + sway * Math.pow(ratio, 1.5));
+        const sy = baseY - dy;
+        setPixel(sx, sy, PALETTE.stem_main);
+        setPixel(sx + 1, sy, PALETTE.stem_shade);
+      }
+      const midY = baseY - Math.floor(height / 2);
+      const midX = baseX + sway * 0.45;
+      fillEllipse(midX - 2.8, midY, 2.8, 1.2, PALETTE.leaf_main);
+      fillEllipse(midX + 3.5, midY + 1.5, 2.8, 1.2, PALETTE.leaf_shade);
+
+      const hx = baseX + sway;
+      const hy = baseY - height;
+      for (let i = 0; i < 5; i++) {
+        const ang = ((i * 72 + Math.sin(t + phase) * 10) * Math.PI) / 180;
+        fillCircle(hx + Math.cos(ang) * 2.9, hy + Math.sin(ang) * 2.9, 2.1, petalCol);
+      }
+      fillCircle(hx, hy, 1.5, centerCol);
+    }
+
+    // --- INISIALISASI SCENE & ENTITAS ---
+    const canvas = document.getElementById("screen");
+    canvas.width = SCREEN_W;
+    canvas.height = SCREEN_H;
+    const ctx = canvas.getContext("2d");
+    const outImageData = ctx.createImageData(SCREEN_W, SCREEN_H);
+    const outPixels = outImageData.data;
+
+    const glyphMasks = createGlyphMasks();
+    const sound = new SoundEngine();
+
+    const stars = Array.from({ length: 45 }, () => ({
+      x: Math.floor(2 + Math.random() * (GRID_W - 4)),
+      y: Math.floor(2 + Math.random() * (WATER_Y - 14)),
+      phase: Math.random() * 6.28
+    }));
+
+    const lanterns = Array.from({ length: 7 }, () => ({
+      x: 8 + Math.random() * (GRID_W - 16),
+      y: 15 + Math.random() * 55,
+      vy: 0.08 + Math.random() * 0.08,
+      phase: Math.random() * 6.28
+    }));
+
+    const petals = Array.from({ length: 18 }, () => ({
+      x: 45 + Math.random() * (GRID_W - 47),
+      y: 5 + Math.random() * 70,
+      vx: -0.25 + Math.random() * 0.17,
+      vy: 0.18 + Math.random() * 0.17,
+      phase: Math.random() * 6.28
+    }));
+
+    const fireflies = Array.from({ length: 16 }, () => ({
+      x: 5 + Math.random() * (GRID_W - 10),
+      y: 35 + Math.random() * (WATER_Y - 39),
+      phase: Math.random() * 6.28
+    }));
+
+    let wished = false;
+    let wishTimer = 0;
+    let shootingStar = null;
+    let fireworks = [];
+    let t = 0;
+
+    function handlePointer(clientX, clientY) {
+      const rect = canvas.getBoundingClientRect();
+      const gx = Math.floor(((clientX - rect.left) / rect.width) * GRID_W);
+      const gy = Math.floor(((clientY - rect.top) / rect.height) * GRID_H);
+
+      if (gy >= 0 && gy <= 9 && gx >= 89 && gx <= 96) {
+        sound.toggleMute();
+      } else if (gy >= 0 && gy <= 9 && gx >= 97 && gx <= 103) {
+        sound.unlock();
+        wished = false;
+        fireworks = [];
+      } else {
+        sound.unlock();
+        if (!wished) {
+          wished = true;
+          wishTimer = 0;
+          sound.playBlow();
+        }
+      }
+    }
+
+    canvas.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      handlePointer(e.clientX, e.clientY);
+    });
+
+    window.addEventListener("keydown", (e) => {
+      sound.unlock();
+      if (e.code === "Space" && !wished) {
+        wished = true;
+        wishTimer = 0;
+        sound.playBlow();
+      } else if (e.key === "m" || e.key === "M") {
+        sound.toggleMute();
+      } else if (e.key === "r" || e.key === "R") {
+        wished = false;
+        fireworks = [];
+      }
+    });
+
+    // --- LOOP RENDER 30 FPS ---
+    let lastFrameTime = 0;
+    function loop(now) {
+      requestAnimationFrame(loop);
+      if (now - lastFrameTime < 32) return;
+      lastFrameTime = now;
+
+      sound.update();
+
+      // 1. Gradien langit + god rays
+      for (let y = 0; y < WATER_Y; y++) {
+        const ratio = y / WATER_Y;
+        const r = PALETTE.sky_top[0] * (1 - ratio) + PALETTE.sky_horizon[0] * ratio;
+        const g = PALETTE.sky_top[1] * (1 - ratio) + PALETTE.sky_horizon[1] * ratio;
+        const b = PALETTE.sky_top[2] * (1 - ratio) + PALETTE.sky_horizon[2] * ratio;
+        const beamFade = Math.max(0, 1 - y / WATER_Y);
+        for (let x = 0; x < GRID_W; x++) {
+          const beam = Math.exp(-Math.pow((x - y * 0.55 - 6) / 20.0, 2)) * beamFade;
+          const idx = (y * GRID_W + x) * 3;
+          img[idx] = r + PALETTE.god_ray[0] * beam;
+          img[idx + 1] = g + PALETTE.god_ray[1] * beam;
+          img[idx + 2] = b + PALETTE.god_ray[2] * beam;
+        }
+      }
+
+      // Bulan sabit
+      addGlow(18, 16, 36, PALETTE.moon_glow, 0.35);
+      fillCircle(16, 14, 4.2, PALETTE.moon_core);
+      fillCircle(18, 13, 3.8, [14, 21, 46]);
+
+      // Bintang & bintang jatuh
+      for (const s of stars) {
+        const twinkle = 0.45 + 0.55 * Math.sin(t * 2.8 + s.phase);
+        addPixel(s.x, s.y, PALETTE.star, twinkle);
+      }
+
+      if (!shootingStar && Math.random() < 0.015) {
+        shootingStar = {
+          x: 25 + Math.random() * 60,
+          y: 4 + Math.random() * 18,
+          vx: -1.6, vy: 0.85, life: 18
+        };
+      }
+      if (shootingStar) {
+        for (let tail = 0; tail < 6; tail++) {
+          const tx = Math.round(shootingStar.x - shootingStar.vx * tail * 0.6);
+          const ty = Math.round(shootingStar.y - shootingStar.vy * tail * 0.6);
+          if (ty >= 0 && ty < WATER_Y) {
+            const fade = (1 - tail / 6) * (shootingStar.life / 18);
+            addPixel(tx, ty, PALETTE.shooting_star, fade);
+          }
+        }
+        shootingStar.x += shootingStar.vx;
+        shootingStar.y += shootingStar.vy;
+        shootingStar.life -= 1;
+        if (shootingStar.life <= 0) shootingStar = null;
+      }
+
+      // 2. Lentera terbang
+      for (const l of lanterns) {
+        l.y -= l.vy;
+        const lx = l.x + Math.sin(t * 1.1 + l.phase) * 1.8;
+        if (l.y < 4) {
+          l.y = WATER_Y - 10;
+          l.x = 8 + Math.random() * (GRID_W - 16);
+        }
+        addGlow(lx, l.y, 5.5, PALETTE.lantern_glow, 0.45);
+        if (Math.round(l.y) < WATER_Y) setPixel(lx, l.y, PALETTE.lantern_core);
+      }
+
+      // 3. Kembang api saat Make a Wish
+      if (wished) {
+        wishTimer += 0.05;
+        if (Math.floor(wishTimer * 20) % 16 === 1 && fireworks.length < 90) {
+          sound.playFirework();
+          const fx0 = 22 + Math.random() * 60;
+          const fy0 = 18 + Math.random() * 26;
+          const fwCol = PALETTE.fireworks[Math.floor(Math.random() * PALETTE.fireworks.length)];
+          for (let a = 0; a < 24; a++) {
+            const ang = (2 * Math.PI * a) / 24;
+            const spd = 0.55 + Math.random() * 0.6;
+            fireworks.push({
+              x: fx0, y: fy0,
+              vx: Math.cos(ang) * spd,
+              vy: Math.sin(ang) * spd,
+              color: fwCol, life: 26
+            });
+          }
+        }
+      }
+
+      for (let i = fireworks.length - 1; i >= 0; i--) {
+        const fw = fireworks[i];
+        fw.x += fw.vx;
+        fw.y += fw.vy;
+        fw.vy += 0.025;
+        fw.life -= 1;
+        if (fw.life <= 0) {
+          fireworks.splice(i, 1);
+          continue;
+        }
+        const alpha = fw.life / 26;
+        addGlow(fw.x, fw.y, 3.8, fw.color, 0.45 * alpha);
+        if (Math.round(fw.y) < WATER_Y) addPixel(fw.x, fw.y, fw.color, alpha);
+      }
+
+      // 4. Dahan pohon & kelopak gugur
+      drawTreeBranch(t);
+      for (const pt of petals) {
+        pt.x += pt.vx + Math.sin(t * 2.0 + pt.phase) * 0.15;
+        pt.y += pt.vy;
+        if (pt.y >= WATER_Y - 1 || pt.x < 2) {
+          pt.x = 55 + Math.random() * (GRID_W - 57);
+          pt.y = 6 + Math.random() * 12;
+        }
+        if (Math.round(pt.y) < WATER_Y) setPixel(pt.x, pt.y, PALETTE.petal);
+      }
+
+      // 5. Teks Banner
+      if (!wished) {
+        addGlow(52, 11, 26, [255, 195, 120], 0.24);
+        drawBitmapText("HAPPY", 42, 5, PALETTE.text_happy);
+        drawBitmapText("BIRTHDAY", 36, 12, PALETTE.text_bday);
+      } else {
+        addGlow(52, 11, 30, [140, 235, 255], 0.32);
+        drawBitmapText("MAKE A", 40, 5, PALETTE.text_happy);
+        drawBitmapText("WISH!", 42, 12, PALETTE.text_wish);
+      }
+
+      // 6. Dermaga & Bunga
+      fillRect(10, WATER_Y - 3, GRID_W - 10, WATER_Y, PALETTE.dock_dark);
+      fillRect(14, WATER_Y - 4, GRID_W - 14, WATER_Y - 3, PALETTE.dock_light);
+
+      const flowerSpecs = [
+        [16, 21, 0.0, PALETTE.flowers[0]],
+        [24, 15, 1.4, PALETTE.flowers[1]],
+        [80, 16, 2.2, PALETTE.flowers[2]],
+        [88, 22, 3.1, PALETTE.flowers[3]]
+      ];
+      for (const [bx, bh, bf, [petalCol, centerCol]] of flowerSpecs) {
+        drawFlower(bx, WATER_Y - 3, bh, bf, petalCol, centerCol, t);
+      }
+
+      // 7. Kue Ulang Tahun 2 Tingkat
+      const cxKue = 52;
+      fillEllipse(cxKue, WATER_Y - 4, 23, 2.2, PALETTE.plate_base);
+      fillEllipse(cxKue, WATER_Y - 4.4, 18, 1.4, PALETTE.plate_rim);
+
+      fillRect(cxKue - 17, WATER_Y - 18, cxKue + 17, WATER_Y - 5, PALETTE.cake_choco);
+      fillRect(cxKue + 12, WATER_Y - 18, cxKue + 17, WATER_Y - 5, PALETTE.cake_choco_shade);
+      fillRect(cxKue - 17, WATER_Y - 20, cxKue + 17, WATER_Y - 18, PALETTE.cream);
+      for (let x = cxKue - 17; x < cxKue + 17; x++) {
+        const drip = Math.floor(2.0 * (0.5 + 0.5 * Math.sin(x * 0.65)));
+        fillRect(x, WATER_Y - 18, x + 1, WATER_Y - 18 + drip, PALETTE.cream);
+      }
+
+      fillRect(cxKue - 12, WATER_Y - 31, cxKue + 12, WATER_Y - 20, PALETTE.cake_berry);
+      fillRect(cxKue + 8, WATER_Y - 31, cxKue + 12, WATER_Y - 20, PALETTE.cake_berry_shade);
+      fillRect(cxKue - 12, WATER_Y - 33, cxKue + 12, WATER_Y - 31, PALETTE.cream);
+      for (let x = cxKue - 12; x < cxKue + 12; x++) {
+        const drip = Math.floor(1.8 * (0.5 + 0.5 * Math.cos(x * 0.75)));
+        fillRect(x, WATER_Y - 31, x + 1, WATER_Y - 31 + drip, PALETTE.cream);
+      }
+
+      fillCircle(cxKue - 8, WATER_Y - 34, 1.6, PALETTE.cherry);
+      fillCircle(cxKue + 8, WATER_Y - 34, 1.6, PALETTE.cherry);
+
+      // 8. Lilin & Api
+      fillRect(cxKue - 1, WATER_Y - 43, cxKue + 2, WATER_Y - 33, PALETTE.candle_body);
+      for (let sy = WATER_Y - 42; sy < WATER_Y - 33; sy += 3) {
+        fillRect(cxKue - 1, sy, cxKue + 2, sy + 1, PALETTE.candle_stripe);
+      }
+      setPixel(cxKue, WATER_Y - 45, PALETTE.wick);
+      setPixel(cxKue, WATER_Y - 44, PALETTE.wick);
+
+      if (!wished) {
+        const swayFlame = Math.sin(t * 9.5) * 0.7 + Math.cos(t * 14.0) * 0.3;
+        const pulse = 1.0 + 0.14 * Math.sin(t * 11.0);
+        const fx = cxKue + swayFlame;
+        const fy = WATER_Y - 48.5;
+        addGlow(fx, fy, 38 * pulse, PALETTE.flame_glow_outer, 0.55);
+        addGlow(fx, fy, 13 * pulse, PALETTE.flame_glow_inner, 0.75);
+        fillEllipse(fx, fy, 2.0, 3.3 * pulse, PALETTE.flame_outer);
+        fillEllipse(fx, fy + 0.5, 1.1, 2.0 * pulse, PALETTE.flame_core);
+      } else {
+        for (let s = 0; s < 14; s++) {
+          const sx = Math.round(cxKue + Math.sin(t * 4.0 + s * 0.5) * (0.4 + s * 0.18));
+          const sy = WATER_Y - 46 - s;
+          if (sy >= 0 && sy < WATER_Y) {
+            const fade = (1 - s / 14) * 140;
+            addPixel(sx, sy, [fade, fade + 15, fade + 30], 1.0);
+          }
+        }
+      }
+
+      // 9. Kunang-kunang
+      for (const ff of fireflies) {
+        const fx = ff.x + Math.sin(t * 1.4 + ff.phase) * 3.5;
+        const fy = ff.y + Math.cos(t * 1.1 + ff.phase) * 2.0;
+        const pulse = 0.4 + 0.6 * Math.sin(t * 3.8 + ff.phase);
+        addGlow(fx, fy, 3.2, PALETTE.firefly, 0.42 * pulse);
+      }
+
+      // 10. Pantulan Air Danau Beriak
+      const waterH = GRID_H - WATER_Y;
+      for (let r = 0; r < waterH; r++) {
+        const y = WATER_Y + r;
+        const srcY = WATER_Y - 1 - r;
+        const waveShift = Math.round(Math.sin(r * 0.85 + t * 4.2) * 1.7);
+        for (let x = 0; x < GRID_W; x++) {
+          const srcX = Math.max(0, Math.min(GRID_W - 1, x + waveShift));
+          const sIdx = (srcY * GRID_W + srcX) * 3;
+          const dIdx = (y * GRID_W + x) * 3;
+          const shimmer = Math.sin(y * 1.6 - t * 5.0 + Math.cos(x * 0.4) * 2.0) > 0.92;
+          img[dIdx] = img[sIdx] * PALETTE.water_mult[0] + PALETTE.water_base[0] + (shimmer ? PALETTE.water_shimmer[0] : 0);
+          img[dIdx + 1] = img[sIdx + 1] * PALETTE.water_mult[1] + PALETTE.water_base[1] + (shimmer ? PALETTE.water_shimmer[1] : 0);
+          img[dIdx + 2] = img[sIdx + 2] * PALETTE.water_mult[2] + PALETTE.water_base[2] + (shimmer ? PALETTE.water_shimmer[2] : 0);
+        }
+      }
+
+      // 11. Ikon UI Sentuh Pojok Kanan Atas
+      drawIcon5x5(sound.muted ? ICON_SOUND_OFF : ICON_SOUND_ON, 91, 2, sound.muted ? PALETTE.ui_muted : PALETTE.ui_active);
+      drawIcon5x5(ICON_RESET, 98, 2, PALETTE.ui_active);
+
+      // 12. Render Grid ke Karakter ASCII Berwarna
+      const numChars = ASCII_CHARS.length;
+      const bgR = PALETTE.bg_void[0], bgG = PALETTE.bg_void[1], bgB = PALETTE.bg_void[2];
+
+      for (let gy = 0; gy < GRID_H; gy++) {
+        for (let gx = 0; gx < GRID_W; gx++) {
+          const i = (gy * GRID_W + gx) * 3;
+          const r = Math.max(0, Math.min(255, img[i]));
+          const g = Math.max(0, Math.min(255, img[i + 1]));
+          const b = Math.max(0, Math.min(255, img[i + 2]));
+
+          const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+          const charIdx = Math.min(numChars - 1, Math.floor((lum / 255.0) * (numChars - 0.01)));
+          const mask = glyphMasks[charIdx];
+
+          const br = Math.min(255, r * 1.25);
+          const bg = Math.min(255, g * 1.25);
+          const bb = Math.min(255, b * 1.25);
+
+          const basePx = gx * CELL_SIZE;
+          const basePy = gy * CELL_SIZE;
+          for (let my = 0; my < CELL_SIZE; my++) {
+            const rowOffset = ((basePy + my) * SCREEN_W + basePx) * 4;
+            const maskRow = my * CELL_SIZE;
+            for (let mx = 0; mx < CELL_SIZE; mx++) {
+              const m = mask[maskRow + mx];
+              const inv = 1.0 - m;
+              const p = rowOffset + mx * 4;
+              outPixels[p] = br * m + bgR * inv;
+              outPixels[p + 1] = bg * m + bgG * inv;
+              outPixels[p + 2] = bb * m + bgB * inv;
+              outPixels[p + 3] = 255;
+            }
+          }
+        }
+      }
+
+      ctx.putImageData(outImageData, 0, 0);
+      t += 0.05;
+    }
+
+    requestAnimationFrame(loop);
+  </script>
+</body>
+</html>
