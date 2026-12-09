@@ -2,23 +2,38 @@
 <html lang="id">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
   <title>Happy Birthday ✨</title>
   <style>
-    * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; -webkit-tap-highlight-color: transparent; }
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-tap-highlight-color: transparent;
+    }
     html, body {
-      width: 100%; height: 100%;
+      width: 100%;
+      height: 100vh;
+      height: 100dvh;
       background-color: #050812;
-      display: flex; align-items: center; justify-content: center;
+      display: flex;
+      align-items: center;
+      justify-content: center;
       overflow: hidden;
+      touch-action: manipulation;
+      padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
     }
     canvas {
-      max-width: 100vw;
-      max-height: 100vh;
-      width: auto;
-      height: auto;
+      display: block;
+      width: min(100vw, calc(100dvh * (104 / 128)));
+      height: min(100dvh, calc(100vw * (128 / 104)));
       aspect-ratio: 104 / 128;
       image-rendering: pixelated;
+      image-rendering: crisp-edges;
       cursor: pointer;
       box-shadow: 0 0 40px rgba(0, 0, 0, 0.85);
     }
@@ -52,6 +67,10 @@
       E: ["###", "#..", "###", "#..", "###"],
       W: ["#.#", "#.#", "###", "###", "#.#"],
       S: [".##", "#..", ".#.", "..#", "##."],
+      F: ["###", "#..", "##.", "#..", "#.."],
+      O: [".#.", "#.#", "#.#", "#.#", ".#."],
+      U: ["#.#", "#.#", "#.#", "#.#", "###"],
+      C: [".##", "#..", "#..", "#..", ".##"],
       "!": [".#.", ".#.", ".#.", "...", ".#."],
       " ": ["...", "...", "...", "...", "..."]
     };
@@ -119,7 +138,7 @@
       water_shimmer: [28, 54, 70]
     };
 
-    // --- MESIN AUDIO KOTAK MUSIK & SFX (WEB AUDIO API) ---
+    // --- MESIN AUDIO KOTAK MUSIK & SFX (AUTOPLAY + MOBILE SAFE) ---
     class SoundEngine {
       constructor() {
         this.ctx = null;
@@ -140,6 +159,10 @@
         ];
       }
 
+      isPlaying() {
+        return !!(this.ctx && this.ctx.state === "running" && !this.muted);
+      }
+
       unlock() {
         if (!this.ctx) {
           const AudioCtx = window.AudioContext || window.webkitAudioContext;
@@ -149,7 +172,11 @@
           }
         }
         if (this.ctx && this.ctx.state === "suspended") {
-          this.ctx.resume();
+          this.ctx.resume().then(() => {
+            if (this.ctx.state === "running") {
+              this.nextNoteTime = this.ctx.currentTime + 0.05;
+            }
+          }).catch(() => {});
         }
       }
 
@@ -192,6 +219,10 @@
 
       update() {
         if (!this.ctx || this.muted || this.ctx.state !== "running") return;
+        // Cegah penumpukan nada jika pengguna sempat berpindah tab/aplikasi di HP
+        if (this.nextNoteTime < this.ctx.currentTime) {
+          this.nextNoteTime = this.ctx.currentTime + 0.05;
+        }
         while (this.nextNoteTime < this.ctx.currentTime + 0.25) {
           const [noteName, durBeats] = this.melody[this.noteIndex];
           const durSec = durBeats * this.beat;
@@ -205,7 +236,6 @@
         this.unlock();
         if (!this.ctx || this.muted) return;
         const now = this.ctx.currentTime;
-        // Hembusan angin lembut
         const bufSize = Math.floor(this.ctx.sampleRate * 0.45);
         const buffer = this.ctx.createBuffer(1, bufSize, this.ctx.sampleRate);
         const data = buffer.getChannelData(0);
@@ -228,7 +258,6 @@
         gain.connect(this.ctx.destination);
         noise.start(now);
 
-        // Kilau arpeggio Make a Wish
         [392.0, 493.88, 587.33, 783.99, 987.77].forEach((f, idx) => {
           this.playTone(f, now + idx * 0.065, 0.45, 0.11);
         });
@@ -453,6 +482,13 @@
     const glyphMasks = createGlyphMasks();
     const sound = new SoundEngine();
 
+    // Coba putar musik otomatis saat halaman dibuka
+    sound.unlock();
+    window.addEventListener("load", () => sound.unlock());
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden && !sound.muted) sound.unlock();
+    });
+
     const stars = Array.from({ length: 45 }, () => ({
       x: Math.floor(2 + Math.random() * (GRID_W - 4)),
       y: Math.floor(2 + Math.random() * (WATER_Y - 14)),
@@ -490,15 +526,20 @@
       const rect = canvas.getBoundingClientRect();
       const gx = Math.floor(((clientX - rect.left) / rect.width) * GRID_W);
       const gy = Math.floor(((clientY - rect.top) / rect.height) * GRID_H);
+      const wasLocked = !sound.ctx || sound.ctx.state !== "running";
 
-      if (gy >= 0 && gy <= 9 && gx >= 89 && gx <= 96) {
+      // Area tombol sentuh diperluas agar mudah ditekan jari di layar HP
+      if (gy >= 0 && gy <= 11 && gx >= 87 && gx <= 95) {
         sound.toggleMute();
-      } else if (gy >= 0 && gy <= 9 && gx >= 97 && gx <= 103) {
+      } else if (gy >= 0 && gy <= 11 && gx >= 96 && gx <= 103) {
         sound.unlock();
         wished = false;
         fireworks = [];
       } else {
         sound.unlock();
+        // Jika browser HP sebelumnya menahan audio, sentuhan pertama menyalakan musik dulu
+        if (wasLocked) return;
+
         if (!wished) {
           wished = true;
           wishTimer = 0;
@@ -511,6 +552,8 @@
       e.preventDefault();
       handlePointer(e.clientX, e.clientY);
     });
+
+    window.addEventListener("touchstart", () => sound.unlock(), { passive: true });
 
     window.addEventListener("keydown", (e) => {
       sound.unlock();
@@ -746,9 +789,18 @@
         }
       }
 
-      // 11. Ikon UI Sentuh Pojok Kanan Atas
-      drawIcon5x5(sound.muted ? ICON_SOUND_OFF : ICON_SOUND_ON, 91, 2, sound.muted ? PALETTE.ui_muted : PALETTE.ui_active);
+      // 11. Ikon UI Sentuh Pojok Kanan Atas & Petunjuk Autoplay HP
+      drawIcon5x5(sound.muted ? ICON_SOUND_OFF : ICON_SOUND_ON, 90, 2, sound.muted ? PALETTE.ui_muted : PALETTE.ui_active);
       drawIcon5x5(ICON_RESET, 98, 2, PALETTE.ui_active);
+
+      if (!sound.muted && (!sound.ctx || sound.ctx.state !== "running")) {
+        const blink = 0.55 + 0.45 * Math.sin(t * 4.0);
+        drawBitmapText("TAP FOR MUSIC", 26, 120, [
+          PALETTE.text_happy[0] * blink,
+          PALETTE.text_happy[1] * blink,
+          PALETTE.text_happy[2] * blink
+        ]);
+      }
 
       // 12. Render Grid ke Karakter ASCII Berwarna
       const numChars = ASCII_CHARS.length;
